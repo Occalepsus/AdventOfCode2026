@@ -11,12 +11,16 @@ class DayInterface
 public:
 	const int dayNumber{ 0 };
 
-	explicit DayInterface(int dayNumber, bool fromUrl = true)
+	explicit DayInterface(int dayNumber)
 		: dayNumber(dayNumber)
-		, inputLines(fromUrl ? Utilities::getUrlContent(Utilities::getCookieFromFile("../../aoc_cookie.txt"), std::format("https://adventofcode.com/2026/day/{}/input", dayNumber)) : Utilities::getPromptContent())
 	{};
 
 	virtual ~DayInterface() = default;
+
+	inline void fetchInput(bool fromUrl = true)
+	{
+		inputLines = fromUrl ? Utilities::getUrlContent(Utilities::getCookieFromFile("../../aoc_cookie.txt"), std::format("https://adventofcode.com/2026/day/{}/input", dayNumber)) : Utilities::getPromptContent();
+	}
 
 	virtual size_t part1() = 0;
 
