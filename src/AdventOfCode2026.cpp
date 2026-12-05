@@ -19,6 +19,8 @@ int main(int argc, char* argv[])
 		// Fetch input from URL unless the second argument is 'p' (for prompt)
 		day->fetchInput(!(argc > 2 && argv[2][0] == 'p'));
 
+		day->commonInit();
+
 		size_t res1{ day->part1() };
 		std::cout << "Day" << dayNumber << ", part 1 result: " << res1 << "\n";
 
