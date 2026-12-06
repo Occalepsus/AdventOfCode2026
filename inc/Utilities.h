@@ -97,3 +97,53 @@ struct Tile
 		return std::abs(x * y);
 	}
 };
+
+template <typename T>
+struct Vector2D
+{
+	T x{ 0 };
+	T y{ 0 };
+	
+	constexpr Vector2D() = default;
+	
+	constexpr Vector2D(T x, T y) : x(x), y(y) {}
+
+	constexpr Vector2D transpose() const
+	{
+		return Vector2D(y, x);
+	}
+
+	constexpr bool operator==(const Vector2D& other) const = default;
+	
+	friend constexpr Vector2D operator+(const Vector2D& left, const Vector2D& right)
+	{
+		return Vector2D(left.x + right.x, left.y + right.y);
+	}
+
+	constexpr Vector2D& operator+=(const Vector2D& other)
+	{
+		x += other.x;
+		y += other.y;
+		return *this;
+	}
+
+	friend constexpr Vector2D operator-(const Vector2D& left, const Vector2D& right)
+	{
+		return Vector2D(left.x - right.x, left.y - right.y);
+	}
+
+	constexpr Vector2D& operator-=(const Vector2D& other)
+	{
+		x -= other.x;
+		y -= other.y;
+		return *this;
+	}
+
+	constexpr Vector2D operator-() const
+	{
+		return Vector2D(-x, -y);
+	}
+};
+
+using Vector2Di = Vector2D<int>;
+using Vector2Dl = Vector2D<long>;
