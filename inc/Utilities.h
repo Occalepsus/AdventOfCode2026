@@ -143,7 +143,28 @@ struct Vector2D
 	{
 		return Vector2D(-x, -y);
 	}
-};
 
-using Vector2Di = Vector2D<int>;
-using Vector2Dl = Vector2D<long>;
+	friend constexpr Vector2D operator*(const Vector2D& vec, T scalar)
+	{
+		return Vector2D(vec.x * scalar, vec.y * scalar);
+	}
+
+	constexpr Vector2D& operator*=(T scalar)
+	{
+		x *= scalar;
+		y *= scalar;
+		return *this;
+	}
+
+	friend constexpr Vector2D operator/(const Vector2D& vec, T scalar)
+	{
+		return Vector2D(vec.x / scalar, vec.y / scalar);
+	}
+
+	constexpr Vector2D& operator/=(T scalar)
+	{
+		x /= scalar;
+		y /= scalar;
+		return *this;
+	}
+};
