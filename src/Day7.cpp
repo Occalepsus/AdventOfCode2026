@@ -1,8 +1,11 @@
+#ifdef AOC_USE_EIGEN
+
 #include "Day7.h"
 
 #include "DayFactory.h"
 
 #include <iostream>
+#include <vector>
 
 bool Day7::registered = []() {
 	DayFactory::get().registerDay(7, []() -> std::unique_ptr<DayInterface> {
@@ -24,6 +27,13 @@ void Day7::commonInit()
 	const size_t symbolFromSize{ std::string(" from ").length() };
 
 	keyPoints.clear();
+	nextKeyPointIndex = 0;
+	std::vector<Eigen::Triplet<double>> coefficients;
+	coefficients.reserve(inputLines.size() * 6);
+	int currentIndex{ 0 };
+
+	rightHandSide = Eigen::VectorXd::Zero(inputLines.size() * 2);
+
 	for (auto const& line : inputLines)
 	{
 		const size_t keyNameEndPos{ line.find(' ') };
@@ -32,8 +42,7 @@ void Day7::commonInit()
 		const std::string keyName{ line.substr(0, keyNameEndPos) };
 
 		// Get or create the key point and set its name
-		KeyPoint* keyPoint{ keyPoints.try_emplace(keyName, std::make_unique<KeyPoint>()).first->second.get() };
-		keyPoint->pointName = keyName;
+		KeyPoint* keyPoint{ getOrEmplaceKeyPoint(keyName) };
 
 		switch (line[keyTypeChar])
 		{
@@ -51,8 +60,8 @@ void Day7::commonInit()
 			const size_t firstKeyNameEndPos{ line.find(' ', keyTypeChar + symbolBetweenSize) };
 			const std::string firstKeyName{ line.substr(keyTypeChar + symbolBetweenSize, firstKeyNameEndPos - (keyTypeChar + symbolBetweenSize)) };
 			const std::string secondKeyName{ line.substr(firstKeyNameEndPos + symbolAndSize) };
-			keyPoint->relativeToA = keyPoints.try_emplace(firstKeyName, std::make_unique<KeyPoint>()).first->second.get();
-			keyPoint->relativeToB = keyPoints.try_emplace(secondKeyName, std::make_unique<KeyPoint>()).first->second.get();
+			keyPoint->relativeToA = getOrEmplaceKeyPoint(firstKeyName);
+			keyPoint->relativeToB = getOrEmplaceKeyPoint(secondKeyName);
 
 			keyPoint->resolution = KeyPointResolution::BetweenOther;
 			break;
@@ -65,7 +74,7 @@ void Day7::commonInit()
 			keyPoint->relativeToPoint.x = std::stoi(line.substr(keyTypeChar, separatorPos - keyTypeChar));
 			keyPoint->relativeToPoint.y = std::stoi(line.substr(separatorPos + 1, coordinatesEndPos - (separatorPos + 1)));
 
-			keyPoint->relativeToA = keyPoints.try_emplace(line.substr(coordinatesEndPos + symbolFromSize), std::make_unique<KeyPoint>()).first->second.get();
+			keyPoint->relativeToA = getOrEmplaceKeyPoint(line.substr(coordinatesEndPos + symbolFromSize));
 
 			keyPoint->resolution = KeyPointResolution::RelativeToOther;
 			break;
@@ -75,7 +84,51 @@ void Day7::commonInit()
 			keyPoint->resolution = KeyPointResolution::Unknown;
 			break;
 		}
+
+		switch (keyPoint->resolution)
+		{
+		case KeyPointResolution::Resolved:
+			coefficients.emplace_back(currentIndex * 2, keyPoint->index * 2, 1.0);
+			coefficients.emplace_back(currentIndex * 2 + 1, keyPoint->index * 2 + 1, 1.0);
+			rightHandSide[currentIndex * 2] = keyPoint->position.x;
+			rightHandSide[currentIndex * 2 + 1] = keyPoint->position.y;
+			break;
+		case KeyPointResolution::BetweenOther:
+			if (keyPoint->relativeToA != nullptr && keyPoint->relativeToB != nullptr)
+			{
+				coefficients.emplace_back(currentIndex * 2, keyPoint->index * 2, -2.0);
+				coefficients.emplace_back(currentIndex * 2, keyPoint->relativeToA->index * 2, 1.0);
+				coefficients.emplace_back(currentIndex * 2, keyPoint->relativeToB->index * 2, 1.0);
+				coefficients.emplace_back(currentIndex * 2 + 1, keyPoint->index * 2 + 1, -2.0);
+				coefficients.emplace_back(currentIndex * 2 + 1, keyPoint->relativeToA->index * 2 + 1, 1.0);
+				coefficients.emplace_back(currentIndex * 2 + 1, keyPoint->relativeToB->index * 2 + 1, 1.0);
+			}
+			break;
+		case KeyPointResolution::RelativeToOther:
+			if (keyPoint->relativeToA != nullptr)
+			{
+				coefficients.emplace_back(currentIndex * 2, keyPoint->index * 2, 1.0);
+				coefficients.emplace_back(currentIndex * 2, keyPoint->relativeToA->index * 2, -1.0);
+				coefficients.emplace_back(currentIndex * 2 + 1, keyPoint->index * 2 + 1, 1.0);
+				coefficients.emplace_back(currentIndex * 2 + 1, keyPoint->relativeToA->index * 2 + 1, -1.0);
+				rightHandSide[currentIndex * 2] = keyPoint->relativeToPoint.x;
+				rightHandSide[currentIndex * 2 + 1] = keyPoint->relativeToPoint.y;
+			}
+			break;
+		default:
+			break;
+		}
+
+		++currentIndex;
 	}
+
+	const Eigen::Index rowCount{ static_cast<Eigen::Index>(inputLines.size() * 2) };
+	const Eigen::Index variableCount{ static_cast<Eigen::Index>(keyPoints.size() * 2) };
+
+	matrix = Eigen::SparseMatrix<double>(rowCount, variableCount);
+
+	matrix.setFromTriplets(coefficients.begin(), coefficients.end());
+	matrix.makeCompressed();
 }
 
 size_t Day7::part1()
@@ -91,13 +144,45 @@ size_t Day7::part1()
 
 size_t Day7::part2()
 {
-	KeyPoint* xPoint{ keyPoints["X"].get() };
+	Eigen::SparseQR<Eigen::SparseMatrix<double>, Eigen::COLAMDOrdering<int>> solver;
+	solver.compute(matrix); 
 
-	resolveKeyPoint(xPoint);
+	if (solver.info() != Eigen::Success)
+	{
+		std::cerr << "Matrix decomposition failed.\n";
+		return 1;
+	}
 
-	std::cout << "X position: (" << xPoint->position.x << "," << xPoint->position.y << ")\n";
+	Eigen::VectorXd solution = solver.solve(rightHandSide); 
+
+	if (solver.info() != Eigen::Success)
+	{
+		std::cerr << "Cannot solve the system.\n";
+		return 2;
+	}
+
+	const KeyPoint* xPoint{ keyPoints["X"].get() };
+	Vector2D<double> position{};
+	
+	position.x = solution(xPoint->index * 2);
+	position.y = solution(xPoint->index * 2 + 1);
+
+	std::cout << "X position: (" << position.x << "," << position.y << ")\n";
 
 	return 0;
+}
+
+Day7::KeyPoint* Day7::getOrEmplaceKeyPoint(std::string const& name)
+{
+	auto [iter, inserted] { keyPoints.try_emplace(name, std::make_unique<KeyPoint>()) };
+
+	if (inserted)
+	{
+		iter->second->pointName = name;
+		iter->second->index = nextKeyPointIndex++;
+	}
+
+	return iter->second.get();
 }
 
 void Day7::resolveKeyPoint(KeyPoint* keyPoint)
@@ -116,3 +201,5 @@ void Day7::resolveKeyPoint(KeyPoint* keyPoint)
 		keyPoint->resolution = KeyPointResolution::Resolved;
 	}
 }
+
+#endif // AOC_USE_EIGEN

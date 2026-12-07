@@ -1,4 +1,4 @@
-﻿# CMakeList.txt: CMake project for AdventOfCode2026, include sources and define
+# CMakeList.txt: CMake project for AdventOfCode2026, include sources and define
 # project-specific logic here.
 #
 cmake_minimum_required(VERSION 3.12)
@@ -32,9 +32,27 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 # Set C++23 standard
 set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD 23)
 
-# Find and link CURL library
+# Fetch and link libcurl library
 find_package(CURL REQUIRED)
 target_link_libraries(${PROJECT_NAME} PRIVATE CURL::libcurl)
+
+# Fetch and link Eigen library if enabled
+option(ENABLE_EIGEN "Use Eigen library, specific for certain days calculation" OFF)
+if (ENABLE_EIGEN)
+    include(FetchContent)
+
+    FetchContent_Declare(
+        Eigen3
+        GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
+        GIT_TAG 3.4.1
+        GIT_SHALLOW TRUE
+    )
+
+    FetchContent_MakeAvailable(Eigen3)
+
+    target_link_libraries(${PROJECT_NAME} PRIVATE Eigen3::Eigen)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE AOC_USE_EIGEN)
+endif()
 
 # Group predefined targets in IDEs that support it
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
