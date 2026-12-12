@@ -14,16 +14,25 @@ public:
 		connected
 	};
 
-	enum class Direction : uint8_t
+	enum class Direction : int8_t
 	{
+		looping = -1, // special value to indicate that the circuit loops
 		left = 0,
 		right,
-		top,
-		bottom
+		up,
+		down
 	};
 
 	// Connections in the order of { left, right, top, bottom }
 	using TileConnections = std::array<Connection, 4>;
+
+	struct UnsureInsertion
+	{
+		size_t row;
+		size_t col;
+		Direction incomingDirection;
+		Direction triedDirection;
+	};
 
 	Day9();
 
