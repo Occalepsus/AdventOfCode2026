@@ -14,87 +14,62 @@ namespace
 {
 	using Tile = Day10::Tile;
 
-	std::string getPathFromTiles(std::span<Tile*> const& tiles)
+	struct TileVectorHash
 	{
-		std::string path;
-
-		for (size_t i{ 0 }; i < tiles.size() - 1; ++i)
+		size_t operator()(const std::vector<Tile*>& tiles) const
 		{
-			for (int8_t dir{ 0 }; dir < 4; ++dir)
+			size_t seed = tiles.size();
+			for (Tile* tile : tiles)
 			{
-				if (tiles[i]->neighbors[dir] == tiles[i + 1])
-				{
-					path.append(1, Day10::getDirectionChar(static_cast<Day10::Direction>(dir)));
-				}
+				seed ^= std::hash<Tile*>{}(tile)
+					+0x9e3779b9 + (seed << 6) + (seed >> 2);
 			}
+			return seed;
 		}
-		return path;
-	}
-
-	std::vector<Tile*> reconstructPath(std::unordered_map<Tile*, Tile*> const& fromTiles, Tile* currentTile)
+	};
+	
+	struct AstarState
 	{
-		std::vector path{ currentTile };
-		while (fromTiles.contains(currentTile))
+		std::vector<Tile*> tiles;
+		size_t gScore;
+		size_t fScore;
+		std::string pathToReach;
+		friend std::strong_ordering operator<=>(const AstarState& lhs, const AstarState& rhs)
 		{
-			currentTile = fromTiles.at(currentTile);
-			path.push_back(currentTile);
+			return lhs.fScore <=> rhs.fScore;
 		}
-		std::reverse(path.begin(), path.end());
-		return path;
-	}
-
+	};
+	
 	// A* algorithm implementation for multiple starting points
 	// Heuristic function takes the first tile of the vector of tiles and returns an estimated cost to reach the goal
 	template<std::predicate<std::vector<Tile*> const&> HeuristicFunc>
 	std::string astar(std::vector<Tile*> starts, HeuristicFunc const& heuristic)
 	{
-		const auto hashVector = [](std::vector<Tile*> const& vec) {
-			std::size_t seed = vec.size();
-			for (auto& i : vec) {
-				seed ^= reinterpret_cast<size_t>(i) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-			}
-			return seed;
-		};
+		// A priority queue to store the states to reach, ordered by their fScore and the path to reach them
+		std::priority_queue<AstarState, std::vector<AstarState>, std::greater<>> statesToReach;
+		statesToReach.emplace(starts, 0, static_cast<size_t>(heuristic(starts)), "");
 
-		const size_t startHash{ hashVector(starts) };
-		std::unordered_map<size_t, std::vector<Tile*>> openTiles{ { startHash, starts } };
+		std::unordered_map<std::vector<Tile*>, size_t, TileVectorHash> gScore{ { starts, 0 } }; // Hash of vector of tiles to gScore
 
-		std::unordered_map<size_t, std::string> pathToReach;
+		std::unordered_map<std::vector<Tile*>, size_t, TileVectorHash> fScore{ { starts, heuristic(starts) } }; // Hash of vector of tiles to fScore
 
-		std::unordered_map<size_t, size_t> gScore{ { startHash, 0 } }; // Hash of vector of tiles to gScore
-
-		std::unordered_map<size_t, size_t> fScore{ { startHash, heuristic(starts) } }; // Hash of vector of tiles to fScore
-
-		const auto getFScore = [&](size_t hash, std::vector<Tile*> const& tiles) {
-			if (!fScore.contains(hash))
+		const auto getFScore = [&](std::vector<Tile*> const& tiles) {
+			if (!fScore.contains(tiles))
 			{
-				fScore[hash] = gScore[hash] + heuristic(tiles);
+				fScore[tiles] = gScore[tiles] + heuristic(tiles);
 			}
-			return fScore[hash];
+			return fScore[tiles];
 		};
 
-		while (!openTiles.empty())
+		while (!statesToReach.empty())
 		{
-			// Current tile is the one with the lowest fScore
-			auto current = openTiles.begin();
-			size_t currentFScore{ getFScore(current->first, current->second) };
-			for (auto candidate = std::next(current); candidate != openTiles.end(); ++candidate)
-			{
-				const size_t candidateFScore{ getFScore(candidate->first, candidate->second) };
-				if (candidateFScore < currentFScore)
-				{
-					current = candidate;
-					currentFScore = candidateFScore;
-				}
-			}
-			const size_t currentHash{ current->first };
-			std::vector<Tile*> currentTiles{ std::move(current->second) };
-			if (currentTiles.empty())
-			{
-				break;
-			}
+			// Current tile is the one with the lowest fScore (found at the top of the priority queue)
+			AstarState currentState = statesToReach.top();
+			statesToReach.pop();
+			const size_t tentativeGScore{ currentState.gScore + 1 };
+
 			bool isGoalReached{ true };
-			for (auto const& tile : currentTiles)
+			for (auto const& tile : currentState.tiles)
 			{
 				if (!tile->isFreeShelter)
 				{
@@ -104,15 +79,13 @@ namespace
 			}
 			if (isGoalReached)
 			{
-				return pathToReach[currentHash];
+				return currentState.pathToReach;
 			}
 
-			openTiles.erase(current);
-			const size_t tentativeGScore{ gScore[currentHash] + 1 };
-
+			// Generate neighbors by moving each tile in the current state in all four directions
 			for (int8_t dir{ 0 }; dir < 4; ++dir)
 			{
-				std::vector<Tile*> nextTiles{ currentTiles };
+				std::vector<Tile*> nextTiles{ currentState.tiles };
 				for (auto& tile : nextTiles)
 				{
 					if (tile->neighbors[dir] != nullptr)
@@ -121,14 +94,14 @@ namespace
 					}
 				}
 
-				if (nextTiles != currentTiles)
+				if (nextTiles != currentState.tiles)
 				{
-					const size_t nextHash{ hashVector(nextTiles) };
-					if (!gScore.contains(nextHash) || tentativeGScore < gScore[nextHash])
+					if (!gScore.contains(nextTiles) || tentativeGScore < gScore[nextTiles])
 					{
-						pathToReach[nextHash] = pathToReach[currentHash] + std::string(1, Day10::getDirectionChar(static_cast<Day10::Direction>(dir)));
-						gScore[nextHash] = tentativeGScore;
-						openTiles.try_emplace(nextHash, nextTiles);
+						std::string pathToReach = currentState.pathToReach + std::string(1, Day10::getDirectionChar(static_cast<Day10::Direction>(dir)));
+						gScore[nextTiles] = tentativeGScore;
+						fScore[nextTiles] = tentativeGScore + heuristic(nextTiles);
+						statesToReach.emplace(nextTiles, tentativeGScore, getFScore(nextTiles), pathToReach);
 					}
 				}
 
@@ -269,18 +242,21 @@ size_t Day10::part1()
 	return res;
 }
 
+#define USE_MULTITHREADING_DAY10
+
 size_t Day10::part2()
 {
 	std::atomic_size_t res{ 1 };
 
+#ifdef USE_MULTITHREADING_DAY10
 	std::vector<std::jthread> threads;
+#endif // USE_MULTITHREADING_DAY10
 
 	for (const auto& region : regions)
 	{
-		auto threadFunc = [&res, &region]()
+		auto threadFunc = [&res = res, &region = region]()
 			{
 				const auto heuristic = [](std::vector<Tile*> const& tiles) { return std::ranges::max(tiles, [](Tile* a, Tile* b) { return a->distanceFromShelter < b->distanceFromShelter; })->distanceFromShelter; };
-				//const auto heuristic = [](std::vector<Tile*> const& tiles) { return std::accumulate(tiles.begin(), tiles.end(), -5, [](int acc, Tile* tile) { return acc + tile->distanceFromShelter; }); };
 				std::string astarPath{ astar(region.robots, heuristic) };
 
 				bool writeSuccess{ false };
@@ -291,16 +267,22 @@ size_t Day10::part2()
 					writeSuccess = res.compare_exchange_weak(resCopy, mult);
 				} while (!writeSuccess);
 
-				std::cout << "Region " << region.regionId << ", A* path length: " << astarPath.length() << "(" << astarPath << ")\n";
+				std::cout << "Region " << region.regionId << ", A* path length: " << astarPath.length() << " (" << astarPath << ")\n";
 			};
-
+#ifdef USE_MULTITHREADING_DAY10
 		threads.emplace_back(threadFunc);
+#else
+		threadFunc();
+#endif // USE_MULTITHREADING_DAY10
+
 	}
 
+#ifdef USE_MULTITHREADING_DAY10
 	for (auto& thread : threads)
 	{
 		thread.join();
 	}
+#endif // USE_MULTITHREADING_DAY10
 
 	return res;
 }
