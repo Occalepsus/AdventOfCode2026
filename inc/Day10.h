@@ -24,6 +24,10 @@ public:
 		std::array<Tile*, 4> neighbors{ nullptr, nullptr, nullptr, nullptr };
 
 		bool isFreeShelter{ false };
+
+		int32_t distanceFromShelter{ -1 };
+
+		Direction directionToShelter{ Direction::up };
 	};
 
 	struct Region
@@ -36,14 +40,20 @@ public:
 		Region(Region&&) = default;
 		Region& operator=(Region&&) = default;
 
+		int regionId{ -1 };
+
 		std::unordered_map<int64_t, std::unique_ptr<Tile>> tiles; // Key is calculated as (row << 32) | col
 
 		std::vector<Tile*> robots;
+
+		std::vector<Tile*> freeShelters;
 	};
 
 	Day10();
 
 	~Day10() override = default;
+
+	static constexpr char getDirectionChar(Direction dir) { return "URDL"[std::to_underlying(dir)]; }
 
 	void commonInit() override;
 
