@@ -3,9 +3,18 @@
 #include <vector>
 #include <string>
 #include <cmath>
+#include <functional>
 
 namespace Utilities
 {
+	enum class Direction : int8_t
+	{
+		up,
+		right,
+		down,
+		left
+	};
+
 	template<typename T>
 	inline T concatNumbers(T pA, T pB)
 	{
@@ -166,5 +175,17 @@ struct Vector2D
 		x /= scalar;
 		y /= scalar;
 		return *this;
+	}
+};
+
+template<typename T>
+struct std::hash<Vector2D<T>>
+{
+	size_t operator()(const Vector2D<T>& tile) const noexcept
+	{
+		const size_t hashX = std::hash<T>{}(tile.x);
+		const size_t hashY = std::hash<T>{}(tile.y);
+
+		return hashX ^ (hashY + 0x9e3779b9U + (hashX << 6) + (hashX >> 2));
 	}
 };
