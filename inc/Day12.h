@@ -11,16 +11,18 @@ class Day12 : public DayInterface
 {
 public:
 
-	using coord_t = int;
+	using coord_t = size_t;
 	using Tile = Vector2D<coord_t>;
 	using RoomLayout = std::vector<std::vector<char>>;
-	constexpr static int maxRoomNestingLevel{ 10 };
+	constexpr static int totalExpansionCount{ 9 };
 
 	struct RoomTileNode
 	{
 		Tile coordinates;
 
 		bool isEntrance{ false };
+
+		Utilities::Direction entranceSide{ Utilities::Direction::up };
 
 		std::unordered_map<RoomTileNode*, coord_t> neighborsDist;
 	};
@@ -29,17 +31,15 @@ public:
 	{
 		char roomIdentifier{ 0 };
 
-		int roomSize{ 0 };
-
 		RoomLayout templateLayout;
 
 		RoomLayout roomLayout;
 
-		std::array<std::unordered_set<std::unique_ptr<RoomTileNode>>, maxRoomNestingLevel> nestedLevelNodes;
+		std::array<std::unordered_set<std::unique_ptr<RoomTileNode>>, totalExpansionCount + 1> nestedLevelNodes;
 
 		// For each nested level, then for each side, stores all entrances in the room as RoomTileNodes
 		// RoomTileNode coordinates are in the room local coordinate system for the given level
-		std::array<std::array<std::vector<RoomTileNode*>, 4>, maxRoomNestingLevel> nestedRoomEntrances;
+		//std::array<std::array<std::vector<RoomTileNode*>, 4>, maxRoomNestingLevel> nestedRoomEntrances;
 
 		// Reduces the RoomTileNodes at the given level by removing all nodes that are not entrances and relinking entrances to each other if needed
 		void reduceRoomNodesAtLevel(int level);
@@ -57,6 +57,8 @@ public:
 
 private:
 	static bool registered;
+
+	int roomSize{ 0 };
 
 	std::unordered_map<char, Room> rooms;
 
