@@ -4,120 +4,104 @@
 
 #include <iostream>
 #include <unordered_map>
-#include <algorithm>
-#include <stack>
-#include <utility>
 
 namespace
 {
-	const std::unordered_map<char, Day9::TileConnections> charConnectionMap
+	// A map that associates each tile character with its corresponding connections in the reverse order of the Direction enum (right bit is up, left bit is left)
+	// The dot cannot be used in this map since it needs to know the connections of its neighbors to determine its own connections
+	const std::unordered_map<uint32_t, char> linksToCharMap
 	{
-		{ '#', Day9::TileConnections{ Day9::Connection::blocked, Day9::Connection::blocked, Day9::Connection::blocked, Day9::Connection::blocked } },
-		{ '|', Day9::TileConnections{ Day9::Connection::blocked, Day9::Connection::blocked, Day9::Connection::connected, Day9::Connection::connected } },
-		{ '-', Day9::TileConnections{ Day9::Connection::connected, Day9::Connection::connected, Day9::Connection::blocked, Day9::Connection::blocked } },
-		{ 'F', Day9::TileConnections{ Day9::Connection::blocked, Day9::Connection::connected, Day9::Connection::blocked, Day9::Connection::connected } },
-		{ '7', Day9::TileConnections{ Day9::Connection::connected, Day9::Connection::blocked, Day9::Connection::blocked, Day9::Connection::connected } },
-		{ 'L', Day9::TileConnections{ Day9::Connection::blocked, Day9::Connection::connected, Day9::Connection::connected, Day9::Connection::blocked } },
-		{ 'J', Day9::TileConnections{ Day9::Connection::connected, Day9::Connection::blocked, Day9::Connection::connected, Day9::Connection::blocked } },
-		{ '.', Day9::TileConnections{ Day9::Connection::unknown, Day9::Connection::unknown, Day9::Connection::unknown, Day9::Connection::unknown } }
+		{ 0b0000, '#' },
+		{ 0b0101, '|' },
+		{ 0b1010, '-' },
+		{ 0b0110, 'F' },
+		{ 0b1100, '7' },
+		{ 0b0011, 'L' },
+		{ 0b1001, 'J' }
 	};
 
-	void replaceConnection(Day9::Connection& connection, Day9::Connection newConnection)
+	// A map that associates each tile character with its score
+	const std::unordered_map<uint32_t, uint8_t> linksToScoreMap
 	{
-		if (connection == Day9::Connection::unknown)
-		{
-			connection = newConnection;
-		}
+		{ 0b0000, 0 },
+		{ 0b0101, 2 },
+		{ 0b1010, 3 },
+		{ 0b0110, 5 },
+		{ 0b1100, 7 },
+		{ 0b0011, 11 },
+		{ 0b1001, 13 }
+	};
+}
+
+Day9::Tile* Day9::Tile::getTileGroupHead()
+{
+	if (tileGroupHead == nullptr || tileGroupHead == this)
+	{
+		return this;
+	}
+	else
+	{
+		Tile* head{ tileGroupHead->getTileGroupHead() };
+		tileGroupHead = head; // Path compression
+		return head;
+	}
+}
+
+bool Day9::Tile::linkToNeighbor(Direction dir)
+{
+	if (connectionsCount >= 2)
+	{
+		return false; // This tile already has 2 connections, cannot link to another neighbor
 	}
 
-	bool reachUnknownTileAtEdgeOfTheCircuit(std::vector<std::string> const& motherboard, size_t& row, size_t& col)
+	if (links.test(std::to_underlying(dir)))
 	{
-		size_t startRow{ row };
-		size_t startCol{ col };
-		char dir{ 0 }; // The direction of the last move, same as the index in the TileConnections array
-		do
-		{
-			switch (motherboard[row][col])
-			{
-			case '|':
-			case '-':
-				break;
-			case 'F':
-				dir = (dir + 3) % 4;
-				break;
-			case '7':
-			case 'L':
-				dir = (dir + 2) % 4;
-				break;
-			case 'J':
-				dir = (dir + 1) % 4;
-				break;
-			case '.':
-				return true; // Does not loop
-			default:
-				break;
-			}
-
-			switch (dir)
-			{
-			case 0: // left
-				--col;
-				break;
-			case 1: // right
-				++col;
-				break;
-			case 2: // top
-				--row;
-				break;
-			case 3: // bottom
-				++row;
-				break;
-			default:
-				break;
-			}
-		}
-		while (row != startRow || col != startCol);
-
-		return false;
+		return false; // This tile is already linked to the neighbor in this direction
 	}
 
-	int64_t computeMotherboardScore(const std::vector<std::string>& motherboard)
+	if (Tile* neighbor{ neighbors[std::to_underlying(dir)] }; neighbor != nullptr)
 	{
-		int64_t motherboardScore{ 0 };
-		for (int row{ 0 }; row < motherboard.size(); ++row)
+		links.set(std::to_underlying(dir), true);
+		neighbor->links.set(std::to_underlying(static_cast<Direction>((std::to_underlying(dir) + 2) % 4)), true);
+		++connectionsCount;
+		++neighbor->connectionsCount;
+
+		updateObstructionsAround();
+		neighbor->updateObstructionsAround();
+
+		// Link the neighbor's group to this tile's group
+		neighbor->getTileGroupHead()->tileGroupHead = getTileGroupHead();
+
+		return true;
+	}
+	return false;
+}
+
+void Day9::Tile::updateObstructionsAround()
+{
+	// Update only if this tile has 2 connections and is not already blocked in the other 2 directions
+	if (connectionsCount == 2 && obstructionsCount != 2)
+	{
+		for (uint8_t i{ 0 }; i < 4; ++i)
 		{
-			for (int col{ 0 }; col < motherboard[row].size(); ++col)
+			if (!links.test(i) && neighbors[i] != nullptr)
 			{
-				int64_t score{ 0 };
-				int64_t multiplier{ 1LL + row + col * 1000LL };
-				switch (motherboard[row][col])
-				{
-				case '|':
-					score = 2;
-					break;
-				case '-':
-					score = 3;
-					break;
-				case 'F':
-					score = 5;
-					break;
-				case '7':
-					score = 7;
-					break;
-				case 'L':
-					score = 11;
-					break;
-				case 'J':
-					score = 13;
-					break;
-				default:
-					break;
-				}
-				motherboardScore += score * multiplier;
+				neighbors[i]->neighbors[(i + 2) % 4] = nullptr; // Block the neighbor's link back to this tile
+				++neighbors[i]->obstructionsCount;
+				neighbors[i] = nullptr; // Block this tile's link to the neighbor
+				++obstructionsCount;
 			}
 		}
-		return motherboardScore;
 	}
+}
+
+char Day9::Tile::getTileChar() const
+{
+	if (connectionsCount == 2 && obstructionsCount == 2)
+	{
+		return linksToCharMap.at(links.to_ulong());
+	}
+	return '.';
 }
 
 bool Day9::registered = []() {
@@ -134,94 +118,196 @@ Day9::Day9()
 
 void Day9::commonInit()
 {
+	using enum Direction;
+
+	std::vector<std::vector<Tile*>> tileGrid(inputLines.size(), std::vector<Tile*>(inputLines[0].size(), nullptr));
+
+
+	// First pass: create all tiles and store them in a map for easy access
+	for (Tile::coord_t row{ 0 }; row < static_cast<Tile::coord_t>(inputLines.size()); ++row)
+	{
+		for (Tile::coord_t col{ 0 }; col < static_cast<Tile::coord_t>(inputLines[row].size()); ++col)
+		{
+			if (char tileChar{ inputLines[row][col] }; tileChar != '#')
+			{
+				auto const& newTile{ motherboardTiles.emplace_back(std::make_unique<Tile>(Vector2D<Tile::coord_t>{col, row})) };
+				tileGrid[row][col] = newTile.get();
+			}
+		}
+	}
+
+	// Second pass: set neighbors for each tile
+	for (auto const& tile : motherboardTiles)
+	{
+		constexpr std::array<Vector2D<Tile::coord_t>, 4> directions{
+			Vector2D<Tile::coord_t>{0, -1}, // up
+			Vector2D<Tile::coord_t>{1, 0},  // right
+			Vector2D<Tile::coord_t>{0, 1},  // down
+			Vector2D<Tile::coord_t>{-1, 0}  // left
+		};
+
+		// Set neighbors around the current tile, an obstruction does not exist in the tileMap, so it will be set to nullptr
+		// No need to check for out of bounds since the tile will not exist in the tileMap if it is out of bounds
+
+		for (int dir{ 0 }; dir < 4; ++dir)
+		{
+			
+			if (Vector2D<Tile::coord_t> neighborCoord{ tile->coordinates + directions[dir] };
+				neighborCoord.x >= 0 && neighborCoord.x < static_cast<Tile::coord_t>(tileGrid[0].size()) &&
+				neighborCoord.y >= 0 && neighborCoord.y < static_cast<Tile::coord_t>(tileGrid.size()))
+			{
+				tile->neighbors[dir] = tileGrid[neighborCoord.y][neighborCoord.x];
+			}
+
+			if (tile->neighbors[dir] == nullptr)
+			{
+				++tile->obstructionsCount;
+			}
+		}
+	}
+
+	// Third pass: connect tiles based on their characters
+	for (auto const& tile : motherboardTiles)
+	{
+		// Connect the tile to its neighbors if they are not blocked
+		char tileChar{ inputLines[tile->coordinates.y][tile->coordinates.x] };
+		switch (tileChar)
+		{
+		case '|':
+			tile->linkToNeighbor(up);
+			tile->linkToNeighbor(down);
+			break;
+		case '-':
+			tile->linkToNeighbor(left);
+			tile->linkToNeighbor(right);
+			break;
+		case 'F':
+			tile->linkToNeighbor(right);
+			tile->linkToNeighbor(down);
+			break;
+		case '7':
+			tile->linkToNeighbor(left);
+			tile->linkToNeighbor(down);
+			break;
+		case 'L':
+			tile->linkToNeighbor(up);
+			tile->linkToNeighbor(right);
+			break;
+		case 'J':
+			tile->linkToNeighbor(up);
+			tile->linkToNeighbor(left);
+			break;
+		default:
+			break; // Do nothing for '.' and '#'
+		}
+	}
 }
+
 
 size_t Day9::part1()
 {
-	recontructedMotherboard = inputLines;
-
 	int updatedCount{ 1 };
 	while (updatedCount > 0)
 	{
 		updatedCount = simpleMdbReconstruct();
+#ifdef _DEBUG
 		std::cout << "Updated " << updatedCount << " tiles\n";
+		printMotherboard();
+#endif
 	}
 
-	//printMotherboard();
-
-	return computeMotherboardScore(recontructedMotherboard);
+	return computeMotherboardScore();
 }
 
 size_t Day9::part2()
 {
-
-	return 0;
-}
-
-char Day9::tryMatchTile(size_t row, size_t col)
-{
-	using enum Day9::Connection;
-	using enum Day9::Direction;
-	TileConnections connections
+	int updatedCount{ 1 };
+	while (updatedCount > 0)
 	{
-		col > 0 ? charConnectionMap.at(recontructedMotherboard[row][col - 1])[std::to_underlying(right)] : blocked,
-		col < recontructedMotherboard.size() - 1 ? charConnectionMap.at(recontructedMotherboard[row][col + 1])[std::to_underlying(left)] : blocked,
-		row > 0 ? charConnectionMap.at(recontructedMotherboard[row - 1][col])[std::to_underlying(bottom)] : blocked,
-		row < recontructedMotherboard[row].size() - 1 ? charConnectionMap.at(recontructedMotherboard[row + 1][col])[std::to_underlying(top)] : blocked
-	};
-
-	for (auto const& [c, conn] : charConnectionMap)
-	{
-		if (c == '#' || c == '.')
-		{
-			continue;
-		}
-
-		char obstructionsCount{ 0 };
-		for (size_t i{ 0 }; i < connections.size(); ++i)
-		{
-			if (connections[i] == blocked && conn[i] == blocked)
-			{
-				++obstructionsCount;
-			}
-		}
-		if (obstructionsCount == 2)
-		{
-			return c;
-		}
-
-		char connectionsCount{ 0 };
-		for (size_t i{ 0 }; i < connections.size(); ++i)
-		{
-			if (connections[i] == connected && conn[i] == connected)
-			{
-				++connectionsCount;
-			}
-		}
-		if (connectionsCount == 2)
-		{
-			return c;
-		}
+		updatedCount = advancedMdbReconstruct();
+#ifdef _DEBUG
+		std::cout << "Updated " << updatedCount << " tiles\n";
+		printMotherboard();
+#endif
 	}
-	return '.';
+
+	return computeMotherboardScore();
 }
 
 int Day9::simpleMdbReconstruct()
 {
 	int updatedCount{ 0 };
-	for (size_t row{ 0 }; row < inputLines.size(); ++row)
+	for (auto const& tilePtr : motherboardTiles)
 	{
-		for (size_t col{ 0 }; col < inputLines[row].size(); ++col)
+		// First rule : connect a tile to its neighbors when exactly two of them a connected to this
+		// Applied automatically when linking tiles
+
+		// Second rule : connect a tile to its two neighbors when the other directions are blocked
+		if (tilePtr->connectionsCount != 2 && tilePtr->obstructionsCount == 2)
 		{
-			if (recontructedMotherboard[row][col] != '.')
+			for (uint8_t i{ 0 }; i < 4; ++i)
 			{
-				continue;
+				if (!tilePtr->links.test(i) && tilePtr->neighbors[i] != nullptr)
+				{
+					tilePtr->linkToNeighbor(static_cast<Direction>(i));
+					++updatedCount;
+				}
+			}
+		}
+	}
+	return updatedCount;
+}
+
+int Day9::advancedMdbReconstruct()
+{
+	int updatedCount{ 0 };
+	for (auto const& tilePtr : motherboardTiles)
+	{
+		// First rule: connect a tile to its neighbors when exactly two of them a connected to this
+		// Applied automatically when linking tiles
+
+		// Second rule: connect a tile to its two neighbors when the other directions are blocked
+		if (tilePtr->connectionsCount != 2 && tilePtr->obstructionsCount == 2)
+		{
+			for (uint8_t i{ 0 }; i < 4; ++i)
+			{
+				if (!tilePtr->links.test(i) && tilePtr->neighbors[i] != nullptr)
+				{
+					tilePtr->linkToNeighbor(static_cast<Direction>(i));
+					++updatedCount;
+				}
+			}
+		}
+
+		// Third rule: connect a tile that has one neighbor, one obstruction and exactly one free tile which is not in the same group as this tile
+		if (tilePtr->connectionsCount == 1 && tilePtr->obstructionsCount == 1)
+		{
+			// Get the candidate for linking, and get if the other neighbor is in the same group as this tile
+			const Tile* neighborInSameGroup{ nullptr };
+			const Tile* neighborLinkCandidate{ nullptr };
+			Direction candidateDirection{ Direction::up };
+
+			for (uint8_t i{ 0 }; i < 4; ++i)
+			{
+				if (!tilePtr->links.test(i) && tilePtr->neighbors[i] != nullptr)
+				{
+					if (tilePtr->areInSameGroup(tilePtr->neighbors[i]))
+					{
+						neighborInSameGroup = tilePtr->neighbors[i];
+
+					}
+					else
+					{
+						neighborLinkCandidate = tilePtr->neighbors[i];
+						candidateDirection = static_cast<Direction>(i);
+					}
+				}
 			}
 
-			char c{ tryMatchTile(row, col) };
-			if (c != '.')
+			if (neighborInSameGroup != nullptr && neighborLinkCandidate != nullptr)
 			{
-				recontructedMotherboard[row][col] = c;
+				// Link to the candidate
+				tilePtr->linkToNeighbor(candidateDirection);
 				++updatedCount;
 			}
 		}
@@ -229,8 +315,29 @@ int Day9::simpleMdbReconstruct()
 	return updatedCount;
 }
 
-void Day9::printMotherboard()
+size_t Day9::computeMotherboardScore() const
 {
+	int64_t motherboardScore{ 0 };
+	for (const auto& tile : motherboardTiles)
+	{
+		if (tile->connectionsCount == 2 && tile->obstructionsCount == 2)
+		{
+			int64_t multiplier{ 1LL + tile->coordinates.y + tile->coordinates.x * 1000LL };
+			motherboardScore += linksToScoreMap.at(tile->links.to_ulong()) * multiplier;
+		}
+	}
+	return motherboardScore;
+}
+
+void Day9::printMotherboard() const
+{
+	std::vector<std::string> recontructedMotherboard{ inputLines.size(), std::string(inputLines[0].size(), '#') };
+
+	for (auto const& tilePtr : motherboardTiles)
+	{
+		recontructedMotherboard[tilePtr->coordinates.y][tilePtr->coordinates.x] = tilePtr->getTileChar();
+	}
+
 	for (const auto& row : recontructedMotherboard)
 	{
 		std::cout << row << "\n";
