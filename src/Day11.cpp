@@ -4,7 +4,8 @@
 
 #include <iostream>
 #include <regex>
-#include <unordered_set>
+#include <algorithm>
+#include <numeric>
 
 namespace
 {
@@ -73,8 +74,8 @@ size_t Day11::part1()
 
 size_t Day11::part2()
 {
-	std::vector<int64_t> possibleAccValues{ 2026 };
-	std::vector<int64_t> newPossibleAccValues;
+	std::vector<Range> possibleAccValues{ { 2026, 2026 } };
+	std::vector<Range> newPossibleAccValues;
 
 	int instructionCount{ 0 };
 	for (auto instructionIt{ instructions.crbegin() }; instructionIt != instructions.crend(); ++instructionIt)
@@ -84,37 +85,87 @@ size_t Day11::part2()
 		newPossibleAccValues.clear();
 		newPossibleAccValues.reserve(possibleAccValues.size() * 2); // There can be at most 2 new possible acc values for each previous acc value
 
-		for (const auto& acc : possibleAccValues)
+		for (Range const& range : possibleAccValues)
 		{
-			// If acc does not satisfy the condition, then it is not modified, insert it in the new set of possible acc values
-			if (!instruction.doesSatisfyCondition(acc))
+			// First, unapply the instruction to the range of possible acc values
+			Range newRange = range - instruction.value;
+			if (instruction.isAccNegative)
 			{
-				newPossibleAccValues.push_back(acc);
+				newRange = newRange.opposite();
 			}
 
-			// Get the previous acc value that would have led to the current acc value after executing the instruction
-			// acc = +/-newAcc + value <=> newAcc = +/-(acc - value)
-			int64_t newAcc = (acc - instruction.value) * (instruction.isAccNegative ? -1 : 1);
-
-			// If the new acc value satisfies the condition, insert it in the new set of possible acc values. Otherwise it could not have led to the current acc value after executing the instruction
-			if (instruction.doesSatisfyCondition(newAcc))
+			// If the instruction is not conditional, we can just add the new range to the new possible acc values
+			if (!instruction.isConditional)
 			{
-				newPossibleAccValues.push_back(newAcc);
+				newPossibleAccValues.push_back(newRange);
+			}
+			// Otherwise, we need to find which values satisfy the instruction (in the newRange) and which does not (in the old range)
+			else
+			{
+				// Make the new range satisfy the condition by adjusting its min or max to be on the correct side of the comparison value
+				// If it cannot, it will be an invalid range and will not be added to the new possible acc values
+				if (instruction.conditionIsAccGreaterThan)
+				{
+					newRange.min = std::max(newRange.min, instruction.comparisonValue + 1);
+				}
+				else
+				{
+					newRange.max = std::min(newRange.max, instruction.comparisonValue - 1);
+				}
+
+				// Make the unmodified range not satisfy the condition by adjusting its min or max to be on the opposite side of the comparison value
+				Range unmodifiedRange = range;
+				if (instruction.conditionIsAccGreaterThan)
+				{
+					unmodifiedRange.max = std::min(unmodifiedRange.max, instruction.comparisonValue);
+				}
+				else
+				{
+					unmodifiedRange.min = std::max(unmodifiedRange.min, instruction.comparisonValue);
+				}
+				
+				if (newRange.isValid())
+				{
+					newPossibleAccValues.push_back(newRange);
+				}
+				if (unmodifiedRange.isValid())
+				{
+					newPossibleAccValues.push_back(unmodifiedRange);
+				}
 			}
 		}
 		++instructionCount;
 
-		possibleAccValues.swap(newPossibleAccValues);
+		// Now, merge overlapping ranges in newPossibleAccValues and place the result in possibleAccValues
+		possibleAccValues.clear();
+		possibleAccValues.reserve(newPossibleAccValues.size());
+
+		// First, sort the ranges by their min value
+		std::ranges::sort(newPossibleAccValues, [](const Range& a, const Range& b) { return a.min < b.min; });
+
+		// Then, go through the sorted ranges and merge overlapping ones
+		auto leftRangeIt{ newPossibleAccValues.begin() };
+		auto rightRangeIt{ newPossibleAccValues.begin() + 1 };
+		while (rightRangeIt != newPossibleAccValues.end())
+		{
+			// If the left range max is less than the right range min, then they do not overlap and we can add the left range to possibleAccValues
+			if (leftRangeIt->max + 1 < rightRangeIt->min)
+			{
+				possibleAccValues.emplace_back(*leftRangeIt);
+				leftRangeIt = rightRangeIt;
+				++rightRangeIt;
+			}
+			// Else, extend the left range max to the right range max if it is greater (modifying it in-place), and move the right range iterator forward
+			else
+			{
+				leftRangeIt->max = std::max(leftRangeIt->max, rightRangeIt->max);
+				++rightRangeIt;
+			}
+		}
+
+		// Add the last left range to possibleAccValues (it could not have been added in the loop if there were no more right ranges to compare to)
+		possibleAccValues.emplace_back(*leftRangeIt);
 	}
 
-	// Remove duplicates from the possible acc values
-	std::unordered_set<int64_t> uniquePossibleAccValues(possibleAccValues.begin(), possibleAccValues.end());
-
-	std::cout << "Possible accumulator values before executing instructions: ";
-	for (const auto& acc : uniquePossibleAccValues)
-	{
-		std::cout << acc << ", ";
-	}
-
-	return uniquePossibleAccValues.size();
+	return std::accumulate(possibleAccValues.begin(), possibleAccValues.end(), 0ULL, [](size_t sum, const Range& range) { return sum + (range.max - range.min + 1); });
 }
